@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import {
   getRosters,
   getNFLPlayers,
@@ -12,6 +13,8 @@ import { getLatestActiveContracts } from "@/lib/contracts";
 import { getFantasyCalcValues } from "@/lib/fantasycalc";
 import {
   LEAGUE_ID,
+  CACHE_TAGS,
+  REVALIDATE,
   SALARY_CAP,
   YEARS_CAP,
   DIVISION_NUMBER_MAP,
@@ -85,7 +88,13 @@ function pickValue(index: Map<string, PickTiers>, season: string, round: number)
 
 // ---- Main loader -------------------------------------------------------------
 
-export async function getTradeAnalyzerData(): Promise<TradeAnalyzerData> {
+interface LoadResult {
+  data: TradeAnalyzerData;
+  /** False when a source degraded to empty (Sheets down, players map missing). */
+  complete: boolean;
+}
+
+async function loadTradeAnalyzerData(): Promise<LoadResult> {
   const [rosters, nflPlayers, contracts, fcValues, tradedPicks, drafts, nflState, rosterOwnerMap] =
     await Promise.all([
       getRosters(LEAGUE_ID),
@@ -298,5 +307,34 @@ export async function getTradeAnalyzerData(): Promise<TradeAnalyzerData> {
       `fallback ${DEFAULT_CONFIG.LEAGUE_VALUE_PER_DOLLAR})`,
   );
 
-  return { teams, generatedAt: Date.now(), unmatchedCount, valuePerDollar };
+  return {
+    data: { teams, generatedAt: Date.now(), unmatchedCount, valuePerDollar },
+    complete:
+      contracts.length > 0 && fcValues.length > 0 && Object.keys(nflPlayers).length > 0,
+  };
+}
+
+// Valuing the whole league is the same work for every page that shows a Value
+// column (Teams, owner pages, Contracts, Trades, Trade Analyzer), so they share
+// one result for 10 minutes. It carries both source tags, so the footer Refresh
+// button expires it too.
+const getCachedTradeAnalyzerData = unstable_cache(
+  async (): Promise<TradeAnalyzerData> => {
+    const { data, complete } = await loadTradeAnalyzerData();
+    // The Sheets/players loaders return empty instead of throwing when they
+    // fail. Throwing here keeps that broken result out of the cache.
+    if (!complete) throw new Error("[trade-analyzer] incomplete source data — not caching");
+    return data;
+  },
+  ["trade-analyzer-data-v1"],
+  { revalidate: REVALIDATE.roster, tags: [CACHE_TAGS.sleeper, CACHE_TAGS.sheets] },
+);
+
+export async function getTradeAnalyzerData(): Promise<TradeAnalyzerData> {
+  try {
+    return await getCachedTradeAnalyzerData();
+  } catch {
+    // Same degraded-but-rendering result pages got before caching.
+    return (await loadTradeAnalyzerData()).data;
+  }
 }

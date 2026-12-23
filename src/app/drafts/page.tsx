@@ -33,7 +33,7 @@ export default async function DraftsPage() {
     allDrafts.flatMap(({ season, drafts, rosterOwnerMap, seasonUsers }) =>
       drafts.map(async (draft) => {
         try {
-          const picks = await getDraftPicks(draft.draft_id);
+          const picks = await getDraftPicks(draft.draft_id, SEASON_LEAGUE_IDS[season]);
           const numTeams = Object.keys(rosterOwnerMap).length || 12;
 
           const slotToOwner: Record<number, string> = {};

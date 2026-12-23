@@ -27,6 +27,14 @@ import { getPlayerCareerStats, type PlayerSeasonSummary } from "@/lib/player-sta
 
 
 
+// Required for `revalidate` to do anything here: without generateStaticParams,
+// Next renders a dynamic-param route on every request. The empty list means
+// nothing is built ahead of time (no Sleeper calls during the build); each page
+// is saved on its first visit and reused for the revalidate window.
+export function generateStaticParams() {
+  return [];
+}
+
 function SectionTick({ label, sub }: { label: string; sub?: string }) {
   return (
     <div className="flex items-center gap-2.5">
@@ -508,15 +516,19 @@ export default async function PlayerProfilePage({
 }) {
   const { playerId } = await params;
 
-  const [teamsData, contracts, nflPlayers, users] = await Promise.all([
-    getTeamsData(),
-    getContracts(),
-    getNFLPlayers(),
-    getLeagueUsers(),
-  ]);
-
+  // Check the player exists before loading everything else.
+  const nflPlayers = await getNFLPlayers();
+  // getNFLPlayers returns {} when Sleeper is down. Throw so that outage isn't
+  // saved as a 404 for this player (errors are never cached).
+  if (Object.keys(nflPlayers).length === 0) throw new Error("NFL players unavailable");
   const player = nflPlayers[playerId];
   if (!player) return notFound();
+
+  const [teamsData, contracts, users] = await Promise.all([
+    getTeamsData(),
+    getContracts(),
+    getLeagueUsers(),
+  ]);
 
   const { teams, season, currentWeek, allMatchups } = teamsData;
   const posColors = getPositionColors(player.position);

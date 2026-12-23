@@ -25,6 +25,14 @@ import { SleeperAvatarImage, OwnerAvatarsProvider } from "@/components/owner-ava
 import { OwnerLink } from "@/components/owner-link";
 
 
+// Required for `revalidate` to do anything here: without generateStaticParams,
+// Next renders a dynamic-param route on every request. The empty list means
+// nothing is built ahead of time (no Sleeper calls during the build); each page
+// is saved on its first visit and reused for the revalidate window.
+export function generateStaticParams() {
+  return [];
+}
+
 function getOwnerLastName(displayName: string): string {
   for (const [lastName, fullName] of Object.entries(OWNER_LAST_NAME_MAP)) {
     if (fullName === displayName) return lastName;
@@ -189,11 +197,16 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ own
   const { owner: rawOwner } = await params;
   const ownerName = decodeURIComponent(rawOwner);
 
-  const [teamsData, contracts, capHits, rosterOwnerMap, nflPlayers, users, playerValues] = await Promise.all([
+  // Bail out before the heavy loads: crawlers keep requesting former owners'
+  // pages, and each one used to run the full page build just to 404. This map
+  // resolves names exactly as getTeamsData does (including "Team N").
+  const rosterOwnerMap = await buildRosterOwnerMap();
+  if (!Object.values(rosterOwnerMap).includes(ownerName)) return notFound();
+
+  const [teamsData, contracts, capHits, nflPlayers, users, playerValues] = await Promise.all([
     getTeamsData(),
     getContracts(),
     getCapHits(),
-    buildRosterOwnerMap(),
     getNFLPlayers(),
     getLeagueUsers(),
     getPlayerValueMap(),

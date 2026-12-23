@@ -1,4 +1,5 @@
-import { SLEEPER_API_BASE, SEASON_LEAGUE_IDS } from "@/lib/config";
+import { unstable_cache } from "next/cache";
+import { SLEEPER_API_BASE, SEASON_LEAGUE_IDS, REVALIDATE, CACHE_TAGS } from "@/lib/config";
 import { getNFLPlayers } from "@/lib/sleeper";
 import { getCachedNflPosStats, type NflPosStat } from "@/lib/cached-stats";
 
@@ -28,17 +29,52 @@ function overallRank(scored: Record<string, NflPosStat>, points: number): number
   return ahead + 1;
 }
 
-async function fetchSeasonStats(
+/** The only raw-stats fields the career table needs, per player. */
+export interface SeasonPlayerInfo {
+  gp: number;
+  team?: string;
+  pos?: string;
+}
+
+// Reduce Sleeper's league-wide season stats file (every stat for every NFL
+// player) to games played / team / position for players who appeared.
+export function slimSeasonStats(
+  full: Record<string, SleeperSeasonStats | null>,
+): Record<string, SeasonPlayerInfo> {
+  const out: Record<string, SeasonPlayerInfo> = {};
+  for (const [pid, s] of Object.entries(full)) {
+    if (!s?.gp) continue;
+    const info: SeasonPlayerInfo = { gp: s.gp };
+    const team = s.team || s.tm;
+    if (team) info.team = team;
+    if (s.pos) info.pos = s.pos;
+    out[pid] = info;
+  }
+  return out;
+}
+
+// A player page covers up to 8 seasons and used to parse each season's full
+// stats file on every rebuild to read one player's row. Cache the slim version
+// instead, shared by all player pages.
+async function getSeasonPlayerInfo(
   season: string,
   currentSeason: string,
-): Promise<Record<string, SleeperSeasonStats>> {
-  const revalidate = season === currentSeason ? 3600 : 86400;
+): Promise<Record<string, SeasonPlayerInfo>> {
+  const revalidate = season === currentSeason ? 3600 : REVALIDATE.finishedSeason;
+  const cached = unstable_cache(
+    async (yr: string) => {
+      const res = await fetch(`${SLEEPER_API_BASE}/stats/nfl/regular/${yr}`, {
+        next: { revalidate, tags: [CACHE_TAGS.sleeper] },
+      });
+      // Throw rather than return {} so a failed fetch is never cached.
+      if (!res.ok) throw new Error(`Sleeper API error: ${res.status} for ${yr} season stats`);
+      return slimSeasonStats(await res.json());
+    },
+    ["season-player-info-v1"],
+    { revalidate, tags: [CACHE_TAGS.sleeper] },
+  );
   try {
-    const res = await fetch(`${SLEEPER_API_BASE}/stats/nfl/regular/${season}`, {
-      next: { revalidate },
-    });
-    if (!res.ok) return {};
-    return await res.json();
+    return await cached(season);
   } catch {
     return {};
   }
@@ -66,13 +102,13 @@ export async function getPlayerCareerStats(
   if (seasons.length === 0) return [];
 
   // Points and ranks use the league's own scoring (see getCachedNflPosStats),
-  // matching Sleeper's in-league Players view; the raw stats blob still
-  // supplies games played and NFL team.
+  // matching Sleeper's in-league Players view; the slimmed season
+  // stats supply games played and NFL team.
   const nflPlayers = await getNFLPlayers();
   const results = await Promise.allSettled(
     seasons.map((s) =>
       Promise.all([
-        fetchSeasonStats(s, currentSeason),
+        getSeasonPlayerInfo(s, currentSeason),
         getCachedNflPosStats(s, nflPlayers, s === currentSeason),
       ]).then(([data, scored]) => ({ season: s, data, scored })),
     ),
@@ -83,7 +119,7 @@ export async function getPlayerCareerStats(
     if (result.status !== "fulfilled") continue;
     const { season, data, scored } = result.value;
     const stats = data[playerId];
-    if (!stats || !stats.gp || stats.gp === 0) continue;
+    if (!stats) continue;
 
     const mine: NflPosStat | undefined = scored[playerId];
     const pts = mine?.points ?? 0;
@@ -95,7 +131,7 @@ export async function getPlayerCareerStats(
       posRank: mine?.posRank ?? null,
       overallRank: mine ? overallRank(scored, mine.points) : null,
       position: stats.pos || position,
-      nflTeam: stats.team || stats.tm || null,
+      nflTeam: stats.team || null,
     });
   }
 
