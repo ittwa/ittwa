@@ -10,7 +10,7 @@ import {
   SleeperTradePick,
   SleeperPlayersMap,
 } from "@/types/sleeper";
-import { LEAGUE_ID, SLEEPER_API_BASE, REVALIDATE, USERNAME_OVERRIDES, CACHE_TAGS } from "./config";
+import { LEAGUE_ID, SLEEPER_API_BASE, REVALIDATE, USERNAME_OVERRIDES, CACHE_TAGS, leagueRevalidate } from "./config";
 import { getSlimNFLPlayers } from "./nfl-players";
 
 // --- Fetcher utility ---
@@ -36,19 +36,19 @@ export async function getNFLState(): Promise<NFLState> {
 // --- League Metadata ---
 
 export async function getLeague(leagueId: string = LEAGUE_ID): Promise<SleeperLeague> {
-  return fetchSleeper<SleeperLeague>(`/league/${leagueId}`, REVALIDATE.roster);
+  return fetchSleeper<SleeperLeague>(`/league/${leagueId}`, leagueRevalidate(leagueId, REVALIDATE.roster));
 }
 
 // --- League Users ---
 
 export async function getLeagueUsers(leagueId: string = LEAGUE_ID): Promise<SleeperUser[]> {
-  return fetchSleeper<SleeperUser[]>(`/league/${leagueId}/users`, REVALIDATE.roster);
+  return fetchSleeper<SleeperUser[]>(`/league/${leagueId}/users`, leagueRevalidate(leagueId, REVALIDATE.roster));
 }
 
 // --- Rosters ---
 
 export async function getRosters(leagueId: string = LEAGUE_ID): Promise<SleeperRoster[]> {
-  return fetchSleeper<SleeperRoster[]>(`/league/${leagueId}/rosters`, REVALIDATE.roster);
+  return fetchSleeper<SleeperRoster[]>(`/league/${leagueId}/rosters`, leagueRevalidate(leagueId, REVALIDATE.roster));
 }
 
 // --- Matchups for a given week ---
@@ -59,7 +59,7 @@ export async function getMatchups(
 ): Promise<SleeperMatchup[]> {
   return fetchSleeper<SleeperMatchup[]>(
     `/league/${leagueId}/matchups/${week}`,
-    REVALIDATE.matchups
+    leagueRevalidate(leagueId, REVALIDATE.matchups)
   );
 }
 
@@ -71,7 +71,7 @@ export async function getTransactions(
 ): Promise<SleeperTransaction[]> {
   return fetchSleeper<SleeperTransaction[]>(
     `/league/${leagueId}/transactions/${week}`,
-    REVALIDATE.matchups
+    leagueRevalidate(leagueId, REVALIDATE.matchups)
   );
 }
 
@@ -90,11 +90,18 @@ export async function getAllTransactions(
 // --- Drafts ---
 
 export async function getDrafts(leagueId: string = LEAGUE_ID): Promise<SleeperDraft[]> {
-  return fetchSleeper<SleeperDraft[]>(`/league/${leagueId}/drafts`, REVALIDATE.roster);
+  return fetchSleeper<SleeperDraft[]>(`/league/${leagueId}/drafts`, leagueRevalidate(leagueId, REVALIDATE.roster));
 }
 
-export async function getDraftPicks(draftId: string): Promise<SleeperDraftPick[]> {
-  return fetchSleeper<SleeperDraftPick[]>(`/draft/${draftId}/picks`, REVALIDATE.roster);
+// Pass the draft's league so a finished season's picks get the long cache window.
+export async function getDraftPicks(
+  draftId: string,
+  leagueId: string = LEAGUE_ID
+): Promise<SleeperDraftPick[]> {
+  return fetchSleeper<SleeperDraftPick[]>(
+    `/draft/${draftId}/picks`,
+    leagueRevalidate(leagueId, REVALIDATE.roster)
+  );
 }
 
 // --- Traded Picks (future draft capital) ---

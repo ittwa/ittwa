@@ -157,7 +157,29 @@ export const REVALIDATE = {
   roster: 600,         // 10 minutes — keep roster moves (adds/drops/trades) fresh
   matchups: 300,       // 5 minutes
   sheets: 60,          // 1 minute
+  finishedSeason: 604800, // 7 days — past seasons never change (see leagueRevalidate)
 } as const;
+
+// A season's league is finished once a newer season's league is the current
+// one. Its matchups, transactions, rosters and drafts are final, so refetching
+// them every 5–10 minutes only burns CPU. Unknown league IDs count as live.
+export function isFinishedSeasonLeague(
+  leagueId: string,
+  currentLeagueId: string = LEAGUE_ID,
+): boolean {
+  const seasons = Object.keys(SEASON_LEAGUE_IDS).sort();
+  const seasonOf = (id: string) => seasons.find((s) => SEASON_LEAGUE_IDS[s] === id);
+  const season = seasonOf(leagueId);
+  const currentSeason = seasonOf(currentLeagueId) ?? seasons[seasons.length - 1];
+  return season !== undefined && season < currentSeason;
+}
+
+// Revalidate window for a league-scoped Sleeper fetch: `live` for the current
+// season, 7 days for finished ones. The footer Refresh button still expires
+// both, because every Sleeper fetch carries the `sleeper` tag.
+export function leagueRevalidate(leagueId: string, live: number): number {
+  return isFinishedSeasonLeague(leagueId) ? REVALIDATE.finishedSeason : live;
+}
 
 // NFL team abbreviation → full name
 export const NFL_TEAMS: Record<string, string> = {

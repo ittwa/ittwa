@@ -62,7 +62,7 @@ export default async function TradesPage() {
         await Promise.all(
           completedDrafts.map(async (d) => {
             try {
-              const picks = await getDraftPicks(d.draft_id);
+              const picks = await getDraftPicks(d.draft_id, leagueId);
               draftPicksByDraftId.set(d.draft_id, picks);
             } catch {
               // Graceful degradation: picks unresolved for this draft
