@@ -189,11 +189,16 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ own
   const { owner: rawOwner } = await params;
   const ownerName = decodeURIComponent(rawOwner);
 
-  const [teamsData, contracts, capHits, rosterOwnerMap, nflPlayers, users, playerValues] = await Promise.all([
+  // Bail out before the heavy loads: crawlers keep requesting former owners'
+  // pages, and each one used to run the full page build just to 404. This map
+  // resolves names exactly as getTeamsData does (including "Team N").
+  const rosterOwnerMap = await buildRosterOwnerMap();
+  if (!Object.values(rosterOwnerMap).includes(ownerName)) return notFound();
+
+  const [teamsData, contracts, capHits, nflPlayers, users, playerValues] = await Promise.all([
     getTeamsData(),
     getContracts(),
     getCapHits(),
-    buildRosterOwnerMap(),
     getNFLPlayers(),
     getLeagueUsers(),
     getPlayerValueMap(),
