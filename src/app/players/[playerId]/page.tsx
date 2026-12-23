@@ -508,15 +508,16 @@ export default async function PlayerProfilePage({
 }) {
   const { playerId } = await params;
 
-  const [teamsData, contracts, nflPlayers, users] = await Promise.all([
-    getTeamsData(),
-    getContracts(),
-    getNFLPlayers(),
-    getLeagueUsers(),
-  ]);
-
+  // Check the player exists before loading everything else.
+  const nflPlayers = await getNFLPlayers();
   const player = nflPlayers[playerId];
   if (!player) return notFound();
+
+  const [teamsData, contracts, users] = await Promise.all([
+    getTeamsData(),
+    getContracts(),
+    getLeagueUsers(),
+  ]);
 
   const { teams, season, currentWeek, allMatchups } = teamsData;
   const posColors = getPositionColors(player.position);
