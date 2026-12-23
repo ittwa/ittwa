@@ -25,6 +25,14 @@ import { SleeperAvatarImage, OwnerAvatarsProvider } from "@/components/owner-ava
 import { OwnerLink } from "@/components/owner-link";
 
 
+// Required for `revalidate` to do anything here: without generateStaticParams,
+// Next renders a dynamic-param route on every request. The empty list means
+// nothing is built ahead of time (no Sleeper calls during the build); each page
+// is saved on its first visit and reused for the revalidate window.
+export function generateStaticParams() {
+  return [];
+}
+
 function getOwnerLastName(displayName: string): string {
   for (const [lastName, fullName] of Object.entries(OWNER_LAST_NAME_MAP)) {
     if (fullName === displayName) return lastName;
